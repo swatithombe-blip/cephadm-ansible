@@ -21,9 +21,9 @@ __metaclass__ = type
 
 from ansible.module_utils.basic import AnsibleModule  # type: ignore
 try:
-    from ansible.module_utils.ceph_common import exit_module  # type: ignore
+    from ansible.module_utils.ceph_common import exit_module, fatal  # type: ignore
 except ImportError:
-    from module_utils.ceph_common import exit_module
+    from module_utils.ceph_common import exit_module, fatal
 import datetime
 import os
 
@@ -124,6 +124,23 @@ options:
         description:
             - subnet to use for cluster replication, recovery and heartbeats.
         required: false
+    automatically_accept_license:
+        description:
+            - Automatically accept the IBM Storage Ceph license during
+              bootstrap (downstream-only). Maps to
+              C(--automatically-accept-license).
+            - Requires an IBM Storage Ceph cephadm build that supports
+              the flag. If cephadm rejects the option, the module fails.
+        required: false
+        type: bool
+    disable_ibm_call_home:
+        description:
+            - Disable IBM Call Home during bootstrap (downstream-only).
+              Maps to C(--disable-ibm-call-home).
+            - Requires an IBM Storage Ceph cephadm build that supports
+              the flag. If cephadm rejects the option, the module fails.
+        required: false
+        type: bool
 author:
     - Dimitri Savineau <dsavinea@redhat.com>
     - Teoman ONAY <tonay@ibm.com>
@@ -148,6 +165,12 @@ EXAMPLES = '''
     mon_ip: 192.168.42.1
   environment:
     CEPHADM_IMAGE: quay.ceph.io/ceph/daemon-base:latest-main-devel
+
+- name: bootstrap IBM Ceph with license accept and Call Home disabled
+  cephadm_bootstrap:
+    mon_ip: 192.168.42.1
+    automatically_accept_license: true
+    disable_ibm_call_home: true
 '''
 
 RETURN = '''#  '''
@@ -250,6 +273,10 @@ def run(module: AnsibleModule,
         )
     else:
         rc, out, err = module.run_command(cmd)
+        if rc:
+            msg = 'cephadm bootstrap failed.\nCmd: {0}\nErr: {1}'.format(
+                ' '.join(cmd), (err or out or '').rstrip())
+            fatal(msg, module)
         exit_module(
             module=module,
             out=out,
@@ -281,6 +308,7 @@ def main() -> None:
     )
 
     cephadm_bootstrap_downstream_only = dict(
+        automatically_accept_license=dict(type='bool', required=False),
         call_home_config=dict(type='str', required=False),
         call_home_icn=dict(type='str', required=False),
         ceph_call_home_contact_email=dict(type='str', required=False),
@@ -289,6 +317,7 @@ def main() -> None:
         ceph_call_home_contact_phone=dict(type='str', required=False),
         ceph_call_home_country_code=dict(type='str', required=False),
         deploy_cephadm_agent=dict(type='bool', required=False),
+        disable_ibm_call_home=dict(type='bool', required=False),
         enable_ibm_call_home=dict(type='bool', required=False),
         enable_storage_insights=dict(type='bool', required=False),
         storage_insights_config=dict(type='str', required=False),
@@ -357,6 +386,7 @@ def main() -> None:
             ('registry_json', 'registry_username'),
             ('registry_json', 'registry_password'),
             ('mon_addrv', 'mon_ip'),
+            ('enable_ibm_call_home', 'disable_ibm_call_home'),
         ],
         required_together=[
             ('registry_url', 'registry_username', 'registry_password'),
